@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI Interview Coach</title>
+  <style>
+    :root { color-scheme: light; }
+    body { font-family: Segoe UI, sans-serif; margin: 0; background: #f4f6f8; color: #1c2430; }
+    main { max-width: 760px; margin: 32px auto; padding: 0 16px 48px; }
+    h1 { margin-bottom: 4px; }
+    p.lead { margin-top: 0; color: #526070; }
+    section { background: white; border-radius: 12px; padding: 16px; margin-top: 16px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+    label { display: block; font-size: 14px; margin-bottom: 6px; }
+    input, textarea, button { font: inherit; }
+    input, textarea { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid #c9d2dc; border-radius: 8px; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    button { margin-top: 12px; background: #0b6e4f; color: white; border: 0; border-radius: 8px; padding: 10px 14px; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: wait; }
+    .error { color: #9b1c1c; }
+    .meta { color: #526070; font-size: 14px; }
+    pre { white-space: pre-wrap; background: #f7f9fb; padding: 12px; border-radius: 8px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>AI Interview Coach</h1>
+    <p class="lead">Start an interview for a role, then answer one question at a time.</p>
+
+    <section id="setup">
+      <div class="row">
+        <div>
+          <label for="role">Role</label>
+          <input id="role" value="Python developer" />
+        </div>
+        <div>
+          <label for="level">Level</label>
+          <input id="level" value="beginner" />
+        </div>
+      </div>
+      <button id="start">Start interview</button>
+    </section>
+
+    <section id="interview" hidden>
+      <p class="meta" id="status"></p>
+      <h2>Question</h2>
+      <p id="question"></p>
+      <label for="answer">Your answer</label>
+      <textarea id="answer" rows="5"></textarea>
+      <button id="submit">Submit answer</button>
+      <div id="result"></div>
+    </section>
+    <p class="error" id="error"></p>
+  </main>
+  <script>
+    let sessionId = null;
+
+    const errorEl = document.getElementById("error");
+    const interviewEl = document.getElementById("interview");
+    const questionEl = document.getElementById("question");
+    const resultEl = document.getElementById("result");
+
+    function setBusy(button, busy) {
+      button.disabled = busy;
+    }
+
+    async function readError(response) {
+      try {
+        const data = await response.json();
+        return data.detail || response.statusText;
+      } catch {
+        return response.statusText;
+      }
+    }
+
+    document.getElementById("start").addEventListener("click", async (event) => {
+      const button = event.currentTarget;
+      errorEl.textContent = "";
+      resultEl.innerHTML = "";
+      setBusy(button, true);
+      try {
+        const response = await fetch("/start-interview", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            role: document.getElementById("role").value,
+            level: document.getElementById("level").value
+          })
+        });
+        if (!response.ok) throw new Error(await readError(response));
+        const data = await response.json();
+        sessionId = data.session_id;
+        questionEl.textContent = data.question;
+        document.getElementById("status").textContent =
+          document.getElementById("role").value + " · " + document.getElementById("level").value;
+        interviewEl.hidden = false;
+      } catch (err) {
+        errorEl.textContent = err.message;
+      } finally {
+        setBusy(button, false);
+      }
+    });
+
+    document.getElementById("submit").addEventListener("click", async (event) => {
+      const button = event.currentTarget;
+      errorEl.textContent = "";
+      setBusy(button, true);
+      try {
+        const response = await fetch("/next-question", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            session_id: sessionId,
+            answer: document.getElementById("answer").value
+          })
+        });
+        if (!response.ok) throw new Error(await readError(response));
+        const data = await response.json();
+        const evaluation = data.evaluation || {};
+        const feedback = (data.feedback && data.feedback.detailed_feedback) || "";
+        resultEl.innerHTML =
+          "<h3>Score: " + (evaluation.score ?? "n/a") + "/10</h3>" +
+          "<p>" + (evaluation.feedback || "") + "</p>" +
+          "<pre>" + feedback + "</pre>";
+        questionEl.textContent = data.next_question;
+        document.getElementById("answer").value = "";
+      } catch (err) {
+        errorEl.textContent = err.message;
+      } finally {
+        setBusy(button, false);
+      }
+    });
+  </script>
+</body>
+</html>
